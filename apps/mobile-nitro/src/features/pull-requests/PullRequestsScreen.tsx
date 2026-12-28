@@ -33,6 +33,7 @@ import {
   type ListDataSourceConfig,
   type ListItem,
   type ListRenderers,
+  Text,
   View,
 } from "nitro-ui-renderer";
 
@@ -44,7 +45,9 @@ import { forgeEnvironmentsAtom } from "../../state/forge.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { appReturningAtom, environmentProjects } from "../../state/threads.ts";
 import { ContextMenu } from "../../ui/ContextMenu.tsx";
+import { Icon } from "../../ui/Icon.tsx";
 import { NavigationBar, useSearchField } from "../../ui/NavigationBar.tsx";
+import { Pressable } from "../../ui/Pressable.tsx";
 import { useListBottomPadding } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
@@ -82,6 +85,11 @@ type Rows = {
     readonly selected: boolean;
   };
   notice: { readonly message: string };
+  notices: {
+    readonly messages: ReadonlyArray<string>;
+    readonly expanded: boolean;
+    readonly setExpanded: (expanded: boolean) => void;
+  };
   message: { readonly icon: string; readonly title: string; readonly detail: string };
   skeleton: { readonly index: number };
   more: { readonly loading: boolean; readonly error: string | null };
@@ -118,12 +126,59 @@ const PullRequestRow = memo(function PullRequestRow(props: Rows["pullRequest"]) 
   );
 });
 
+function NoticesRow({ messages, expanded, setExpanded }: Rows["notices"]) {
+  const m = useMessages();
+  const theme = useTheme();
+  const title = m(msg("Couldn't load pull requests"));
+  const failed = m(msg`${{ count: messages.length }} failed`);
+  return (
+    <View>
+      <Pressable
+        onPress={() => setExpanded(!expanded)}
+        accessibilityTitle={`${title}, ${failed}`}
+        layout={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+          minHeight: 44,
+          paddingLeft: 16,
+          paddingRight: 16,
+        }}
+      >
+        <Icon name="exclamationmark.triangle" size={14} color={theme.iconMuted} />
+        <Text fontSize={13} color={theme.muted} layout={{ flex: 1 }}>
+          {title}
+        </Text>
+        <Text fontSize={13} color={theme.muted}>
+          {failed}
+        </Text>
+        <Icon name={expanded ? "chevron.up" : "chevron.down"} size={12} color={theme.iconMuted} />
+      </Pressable>
+      {expanded
+        ? messages.map((message) => (
+            <Text
+              key={message}
+              fontSize={13}
+              color={theme.muted}
+              layout={{ marginLeft: 38, marginRight: 16, marginBottom: 8 }}
+            >
+              {message}
+            </Text>
+          ))
+        : null}
+    </View>
+  );
+}
+
 const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]> = {
   filters: () => true,
   pullRequest: (left, right) =>
     left.data.selected === right.data.selected &&
     pullRequestListRowsAreEqual(left.data.entry, right.data.entry),
   notice: (left, right) => left.data.message === right.data.message,
+  notices: (left, right) =>
+    left.data.expanded === right.data.expanded &&
+    left.data.messages.join("\n") === right.data.messages.join("\n"),
   message: (left, right) =>
     left.data.icon === right.data.icon &&
     left.data.title === right.data.title &&
@@ -169,6 +224,7 @@ const renderers: ListRenderers<Rows> = {
     <PullRequestRow entry={item.data.entry} selected={item.data.selected} />
   ),
   notice: ({ item }) => <ForgeListNotice message={item.data.message} />,
+  notices: ({ item }) => <NoticesRow {...item.data} />,
   message: ({ item }) => (
     <ListMessage icon={item.data.icon} title={item.data.title} detail={item.data.detail} />
   ),
@@ -382,17 +438,30 @@ export function PullRequestsScreen() {
     [list.failures, list.loadMoreError, listing],
   );
 
+  const [noticesExpanded, setNoticesExpanded] = useState(false);
   const [rows] = useState(() => new ListDataSource<Rows>({ isContentEqualByType: rowContent }));
 
   // The native List owns its rows outside React; skip no-op snapshots and defer while scrolling.
   useEffect(() => {
     const next: Array<ListItem<Rows>> = [
       { type: "filters" as const, key: "filters", data: {} },
-      ...notices.map((message) => ({
-        type: "notice" as const,
-        key: `notice:${message}`,
-        data: { message },
-      })),
+      ...(notices.length > 1
+        ? [
+            {
+              type: "notices" as const,
+              key: "notices",
+              data: {
+                messages: notices,
+                expanded: noticesExpanded,
+                setExpanded: setNoticesExpanded,
+              },
+            },
+          ]
+        : notices.map((message) => ({
+            type: "notice" as const,
+            key: `notice:${message}`,
+            data: { message },
+          }))),
       ...(entries.length === 0
         ? emptyMessage === null
           ? FORGE_LIST_SKELETON_ROWS
@@ -442,6 +511,7 @@ export function PullRequestsScreen() {
     list.loadingMore,
     listing,
     notices,
+    noticesExpanded,
     rows,
     readFailed,
     selectedPrKey,

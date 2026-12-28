@@ -27,6 +27,7 @@ import { useWorkspaceState } from "../../state/workspace";
 import { useProjects } from "../../state/entities";
 import { environmentPresentations } from "../../state/presentation";
 import { appReturningAtom } from "../../state/threads";
+import { PullRequestCardRow } from "./PullRequestControls";
 import { PullRequestListRow } from "./PullRequestListRow";
 import {
   PullRequestListFilters,
@@ -90,6 +91,34 @@ function PullRequestListError(props: { readonly message: string }) {
         tintColorClassName="accent-icon-muted"
       />
     </Pressable>
+  );
+}
+
+function PullRequestListErrors(props: { readonly messages: ReadonlyArray<string> }) {
+  const gt = useGT();
+  const [expanded, setExpanded] = useState(false);
+  const [message] = props.messages;
+  if (message !== undefined && props.messages.length === 1)
+    return <PullRequestListError message={message} />;
+  return (
+    <>
+      <PullRequestCardRow
+        compact
+        icon="exclamationmark.triangle"
+        title={gt`Couldn't load pull requests`}
+        value={gt`${{ count: props.messages.length }} failed`}
+        expanded={expanded}
+        onPress={() => setExpanded((value) => !value)}
+      />
+      {/* Outside the row, so a long press that selects text cannot also collapse it. */}
+      {expanded
+        ? props.messages.map((item) => (
+            <Text key={item} selectable className="pr-4 pb-3 pl-12 text-sm text-foreground-muted">
+              {item}
+            </Text>
+          ))
+        : null}
+    </>
   );
 }
 
@@ -391,14 +420,17 @@ export function PullRequestsScreen(
               filters={filters}
             />
             {result.data?.errors.length ? (
-              <View key={JSON.stringify(targets)}>
-                {result.data.errors.map((error) => (
-                  <PullRequestListError
-                    key={`${error.environmentId} ${error.projectTitle} ${error.message}`}
-                    message={`${error.projectTitle || environments.find((environment) => environment.environmentId === error.environmentId)?.environmentLabel || gt({ context: "fallback name for a server" })`Environment`}: ${error.message}`}
-                  />
-                ))}
-              </View>
+              <PullRequestListErrors
+                key={JSON.stringify(targets)}
+                messages={[
+                  ...new Set(
+                    result.data.errors.map(
+                      (error) =>
+                        `${error.projectTitle || environments.find((environment) => environment.environmentId === error.environmentId)?.environmentLabel || gt({ context: "fallback name for a server" })`Environment`}: ${error.message}`,
+                    ),
+                  ),
+                ]}
+              />
             ) : null}
           </>
         }
